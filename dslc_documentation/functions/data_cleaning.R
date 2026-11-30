@@ -15,7 +15,7 @@ collect_baby_names <- function(dir = "data/") {
     )
     
     # Calculate popularity separately for each sex
-    data$popularity <- ave(
+    data$popularity_of_100000 <- ave(
       data$births,
       data$sex,
       FUN = function(x) x / sum(x) * 100000
@@ -43,7 +43,7 @@ combine_baby_names <- function(baby_names) {
       year,
       fill = list(
         births = NA,
-        popularity = NA
+        popularity_of_100000 = NA
       )
     ) |>
     arrange(sex, name, year)
