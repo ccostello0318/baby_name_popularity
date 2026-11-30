@@ -1,0 +1,86 @@
+---
+title: "01_data_cleaning_and_exploration"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = rprojroot::find_rstudio_root_file())
+```
+
+```{r}
+source("dslc_documentation/functions/data_cleaning.R")
+```
+
+```{r}
+baby_names_list <- collect_baby_names(dir = "data/")
+baby_names <- combine_baby_names(baby_names_list)
+```
+
+Number of unique baby names
+```{r}
+length(unique(baby_names$name))
+```
+
+Calculate Herfindahl-Hirschman Index for each year
+```{r}
+hhi_by_year <- baby_names %>%
+  filter(!is.na(popularity_of_100000)) %>%
+  group_by(year, sex) %>%
+  summarise(
+    HHI = sum((popularity_of_100000 / 100000)^2),
+    .groups = "drop"
+  )
+
+library(ggplot2)
+
+ggplot(hhi_by_year, aes(x = year, y = HHI, color = sex)) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Baby Name Diversity Over Time",
+    x = "Year",
+    y = "Herfindahl-Hirschman Index",
+    color = "Sex"
+  ) +
+  theme_minimal()
+```
+Inverse of HHI is considered the effective number of names (that are popular)
+
+```{r}
+hhi_by_year <- hhi_by_year %>%
+  mutate(effective_names = 1 / HHI)
+
+ggplot(hhi_by_year, aes(x = year, y = effective_names, color = sex)) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Baby Name Diversity Over Time",
+    x = "Year",
+    y = "Effective Number of Names",
+    color = "Sex"
+  ) +
+  theme_minimal()
+```
+
+
+Top 10 baby names for each sex, what proportion to they account for of all babies?
+
+```{r}
+top_10_share <- baby_names %>%
+  filter(!is.na(popularity_of_100000)) %>%
+  group_by(year, sex) %>%
+  slice_max(popularity_of_100000, n = 10, with_ties = FALSE) %>%
+  summarise(
+    top_10_share = sum(popularity_of_100000) / 100000,
+    .groups = "drop"
+  )
+
+ggplot(top_10_share, aes(x = year, y = top_10_share, color = sex)) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Share of Births Given the 10 Most Popular Names",
+    x = "Year",
+    y = "Percentage of Births",
+    color = "Sex"
+  ) +
+  theme_minimal()
+```
