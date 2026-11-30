@@ -84,3 +84,152 @@ ggplot(top_10_share, aes(x = year, y = top_10_share, color = sex)) +
   ) +
   theme_minimal()
 ```
+
+Let's now investigate how names gain/lose popularity
+
+```{r}
+name_changes <- baby_names %>%
+  filter(year %in% c(2020, 2025)) %>%
+  select(name, sex, year, popularity_of_100000, births) %>%
+  tidyr::pivot_wider(
+    names_from = year,
+    values_from = c(popularity_of_100000, births)
+  ) %>%
+  filter(
+    !is.na(popularity_of_100000_2020),
+    !is.na(popularity_of_100000_2025),
+    births_2020 >= 100,
+    births_2025 >= 100
+  ) %>%
+  mutate(
+    change = (popularity_of_100000_2025 / popularity_of_100000_2020) - 1,
+    trend = case_when(
+      change > 0.10 ~ "Rising",
+      change < -0.10 ~ "Declining",
+      TRUE ~ "Stagnant"
+    )
+  )
+```
+
+```{r}
+# Biggest increases
+name_changes %>%
+  filter(trend == "Rising") %>%
+  arrange(desc(change)) %>%
+  head(10)
+
+# Biggest decreases
+name_changes %>%
+  filter(trend == "Declining") %>%
+  arrange(change) %>%
+  head(10)
+
+# Names with the least change
+name_changes %>%
+  mutate(abs_change = abs(change)) %>%
+  arrange(abs_change) %>%
+  head(10)
+```
+
+```{r}
+selected_names <- c("Jennifer", "Ashley", "Emma", "Olivia")
+
+baby_names %>%
+  filter(name %in% selected_names, sex == "F") %>%
+  ggplot(aes(x = year, y = + popularity_of_100000, color = name)) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Historical Popularity of Selected Baby Names",
+    x = "Year",
+    y = "Births per 100,000",
+    color = "Name"
+  ) +
+  theme_minimal()
+```
+
+Let's investigate if whether the change in name popularity over time impacts 
+
+```{r}
+annual_changes <- baby_names %>%
+  arrange(sex, name, year) %>%
+  group_by(sex, name) %>%
+  mutate(
+    popularity_clean = coalesce(popularity_of_100000, 0),
+
+    log_change = log(
+      (popularity_clean + 1) /
+      (lag(popularity_clean, default = 0) + 1)
+    )
+  ) %>%
+  ungroup()
+```
+
+```{r}
+baby_names_filtered <- annual_changes %>%
+  filter(year == 2025, popularity_of_100000 > 0.5) %>%
+  select(name, sex) %>%
+  inner_join(
+    annual_changes,
+    by = c("name", "sex")
+  )
+
+autocorrelation_by_name <- lapply(1:20, function(k) {
+
+  message(
+    "Processing lag ", k, "/20 (",
+    round(k / 20 * 100), "% complete)"
+  )
+
+  baby_names_filtered %>%
+    group_by(sex, name) %>%
+    mutate(
+      lagged_change = lag(log_change, k)
+    ) %>%
+    filter(!is.na(lagged_change)) %>%
+    summarise(
+      n_pairs = n(),
+      autocorrelation = if (
+        n() >= 30 &&
+        sd(log_change) > 0 &&
+        sd(lagged_change) > 0
+      ) {
+        cor(log_change, lagged_change)
+      } else {
+        NA_real_
+      },
+      .groups = "drop"
+    ) %>%
+    mutate(lag = k)
+
+}) %>%
+  bind_rows()
+
+autocorrelation_summary <- autocorrelation_by_name %>%
+  filter(!is.na(autocorrelation)) %>%
+  group_by(sex, lag) %>%
+  summarise(
+    mean_correlation = mean(autocorrelation),
+    median_correlation = median(autocorrelation),
+    number_of_names = n(),
+    .groups = "drop"
+  )
+
+autocorrelation_summary
+
+ggplot(
+    autocorrelation_summary,
+    aes(x = lag, y = median_correlation, color = sex)
+) +
+    geom_line(linewidth = 1) +
+    geom_point(size = 2) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    scale_x_continuous(breaks = 1:20) +
+    labs(
+        title = "Autocorrelation of Baby Name Popularity Changes",
+        subtitle = "Names with popularity above 1 in 2025",
+        x = "Lag (years)",
+        y = "Median autocorrelation",
+        color = "Sex"
+    ) +
+    theme_minimal()
+```
