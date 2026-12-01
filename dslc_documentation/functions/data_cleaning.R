@@ -52,15 +52,15 @@ combine_baby_names <- function(baby_names) {
 }
 
 rank_baby_names <- function(baby_names) {
-  result <- baby_names %>%
-    group_by(year, sex) %>%
+  result <- baby_names |>
+    group_by(year, sex) |>
     mutate(
       popularity_rank = if_else(
         !is.na(popularity_of_100000),
         dense_rank(desc(popularity_of_100000)),
         NA_integer_
       )
-    ) %>%
+    ) |>
     ungroup()
   
   return(result)
@@ -76,5 +76,15 @@ is_of_top_rank <- function(baby_names, rank) {
   if (!("popularity_rank" %in% names(baby_names))) {
     stop("Popularity rank column does not exist. Did you mean to call rank_baby_names first?")
   }
+  
+  column_name <- paste0("is_top_", rank)
+  
+  baby_names <- baby_names |>
+    mutate(
+      !!column_name := !is.na(popularity_rank) &
+        popularity_rank <= rank
+    )
+  
+  return(baby_names)
   
 }
