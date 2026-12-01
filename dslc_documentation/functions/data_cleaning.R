@@ -88,3 +88,48 @@ is_of_top_rank <- function(baby_names, rank) {
   return(baby_names)
   
 }
+
+create_survival_data <- function(baby_names) {
+  
+  top_cols <- grep(
+    "^is_top_",
+    names(baby_names),
+    value = TRUE
+  )
+  
+  if (length(top_cols) == 0) {
+    stop("No column beginning with 'is_top_' found.")
+  }
+  
+  if (length(top_cols) > 1) {
+    stop("Multiple 'is_top_' columns found. Keep only one.")
+  }
+  
+  top_col <- top_cols[1]
+  
+  last_year <- max(baby_names$year, na.rm = TRUE)
+  first_year <- min(baby_names$year, na.rm = TRUE)
+  
+  survival_data <- baby_names |>
+    arrange(name, sex, year) |>
+    group_by(name, sex) |>
+    mutate(
+      spell = data.table::rleid(.data[[top_col]])
+    ) |>
+    ungroup() |>
+    filter(.data[[top_col]]) |>
+    group_by(name, sex, spell) |>
+    summarise(
+      start_year = min(year),
+      end_year = max(year),
+      duration = n(),
+      .groups = "drop"
+    ) |>
+    mutate(
+      event = if_else(end_year < last_year, 1L, 0L)
+    ) |>
+    filter(start_year > first_year) |>
+    arrange(desc(duration))
+  
+  return(survival_data)
+}
