@@ -50,3 +50,18 @@ combine_baby_names <- function(baby_names) {
   
   return(baby_names_long)
 }
+
+rank_baby_names <- function(baby_names) {
+  result <- baby_names %>%
+    group_by(year, sex) %>%
+    mutate(
+      popularity_rank = if_else(
+        !is.na(popularity_of_100000),
+        dense_rank(desc(popularity_of_100000)),
+        NA_integer_
+      )
+    ) %>%
+    ungroup()
+  
+  return(result)
+}
