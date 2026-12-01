@@ -16,7 +16,95 @@ source("dslc_documentation/functions/data_cleaning.R")
 baby_names_list <- collect_baby_names(dir = "data/")
 baby_names <- combine_baby_names(baby_names_list) |>
   rank_baby_names() |>
-  is_of_top_rank(rank = 100)
+  is_of_top_rank(rank = 200)
 
 survival_data <- create_survival_data(baby_names)
 ```
+
+```{r}
+survival_data |>
+  group_by(sex) |>
+  summarise(
+    total_spells = n(),
+    unique_names = n_distinct(name),
+    avg_duration = mean(duration),
+    median_duration = median(duration),
+    max_duration = max(duration),
+    events = sum(event == 1),
+    censored = sum(event == 0)
+  )
+```
+
+```{r}
+library(survival)
+library(survminer)
+
+km_model <- survfit(
+  Surv(duration, event) ~ sex,
+  data = survival_data
+)
+
+ggsurvplot(
+  km_model,
+  data = survival_data,
+  conf.int = TRUE,
+  pval = TRUE,
+  risk.table = TRUE,
+  xlab = "Years in Top 200",
+  ylab = "Probability of Remaining in Top 100",
+  title = "How Long Do Popular Baby Names Survive?",
+  legend.title = "Gender",
+  legend.labs = c("Female", "Male"),
+  palette = c("#E76F91", "#457B9D"),
+  ggtheme = theme_minimal()
+)
+```
+
+```{r}
+logrank <- survdiff(
+  Surv(duration, event) ~ sex,
+  data = survival_data
+)
+
+logrank
+
+pchisq(
+  logrank$chisq,
+  df = length(logrank$n) - 1,
+  lower.tail = FALSE
+)
+
+# Very significant!
+
+survival_data <- survival_data %>%
+  mutate(
+    sex = factor(sex, levels = c("F", "M")),
+    name_id = interaction(name, sex, drop = TRUE)
+  )
+
+cox_model <- coxph(
+  Surv(duration, event) ~ sex + cluster(name_id),
+  data = survival_data
+)
+
+summary(cox_model)
+```
+```{r}
+exp(cox_model$coefficients)
+```
+Male names have approximately 2.25 times the instantaneous hazard of leaving the top 1,000 compared with female names.
+
+```{r}
+cox_interaction <- coxph(
+  Surv(duration, event) ~
+    sex * I(start_year - 1880 / 10) +
+    cluster(name_id),
+  data = survival_data
+)
+
+summary(cox_interaction)
+```
+
+$$
+h(t) = h_0(t)\exp\left(\beta_1 Male + \beta_2 Decade + \beta_3 (Male \times Decade)\right)
+$$
