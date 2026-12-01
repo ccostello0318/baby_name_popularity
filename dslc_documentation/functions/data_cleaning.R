@@ -73,5 +73,8 @@ is_of_top_rank <- function(baby_names, rank) {
   if (rank != as.integer(rank)) {
     stop("Rank must be an integer.")
   }
+  if (!("popularity_rank" %in% names(baby_names))) {
+    stop("Popularity rank column does not exist. Did you mean to call rank_baby_names first?")
+  }
   
 }
