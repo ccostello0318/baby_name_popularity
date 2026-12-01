@@ -65,3 +65,13 @@ rank_baby_names <- function(baby_names) {
   
   return(result)
 }
+
+is_of_top_rank <- function(baby_names, rank) {
+  if (rank < 1) {
+    stop("Rank must be at least one.")
+  }
+  if (rank != as.integer(rank)) {
+    stop("Rank must be an integer.")
+  }
+  
+}
