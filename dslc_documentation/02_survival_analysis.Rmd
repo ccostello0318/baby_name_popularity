@@ -1,0 +1,22 @@
+---
+title: "02_survival_analysis"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = rprojroot::find_rstudio_root_file())
+```
+
+```{r}
+source("dslc_documentation/functions/data_cleaning.R")
+```
+
+```{r}
+baby_names_list <- collect_baby_names(dir = "data/")
+baby_names <- combine_baby_names(baby_names_list) |>
+  rank_baby_names() |>
+  is_of_top_rank(rank = 100)
+
+survival_data <- create_survival_data(baby_names)
+```
