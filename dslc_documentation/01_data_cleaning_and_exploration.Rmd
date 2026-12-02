@@ -44,6 +44,10 @@ ggplot(hhi_by_year, aes(x = year, y = HHI, color = sex)) +
   ) +
   theme_minimal()
 ```
+$$
+\text{HHI} = \sum_{i=1}^N p_i^2, \hspace{0.1in} N = \text{number of names}, \hspace{0.1in} p_i = \text{proportion of name }i
+$$
+
 Inverse of HHI is considered the effective number of names (that are popular)
 
 ```{r}
