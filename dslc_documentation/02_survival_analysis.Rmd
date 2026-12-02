@@ -10,6 +10,9 @@ knitr::opts_knit$set(root.dir = rprojroot::find_rstudio_root_file())
 
 ```{r}
 source("dslc_documentation/functions/data_cleaning.R")
+library(tidyverse)
+library(survival)
+library(survminer)
 ```
 
 ```{r}
@@ -19,7 +22,54 @@ baby_names <- combine_baby_names(baby_names_list) |>
   is_of_top_rank(rank = 200)
 
 survival_data <- create_survival_data(baby_names)
+survival_data <- survival_data |>
+  mutate(
+    sex = factor(sex, levels = c("F", "M")),
+    name_id = interaction(name, sex, drop = TRUE)
+  )
+
+survival_data_train <- filter(survival_data, start_year < 2010, start_year >= 1900)
+survival_data_test <- filter(survival_data, start_year >= 2010)
 ```
+
+## Different Decades
+
+```{r}
+survival_data <- survival_data |>
+  mutate(
+    entry_period = cut(
+      start_year,
+      breaks = seq(1880, 2030, by = 30),
+      right = FALSE,
+      labels = c(
+        "1880–1909",
+        "1910–1939",
+        "1940–1969",
+        "1970–1999",
+        "2000–2029"
+      )
+    )
+  )
+
+km_period <- survfit(
+  Surv(duration, event) ~ entry_period,
+  data = survival_data
+)
+
+ggsurvplot(
+  km_period,
+  data = survival_data,
+  conf.int = FALSE,
+  risk.table = FALSE,
+  pval = TRUE,
+  xlab = "Years in Top 200",
+  ylab = "Probability of Remaining Popular",
+  title = "Popularity Longevity by Historical Period",
+  legend.title = "Entry Period",
+  ggtheme = theme_minimal()
+)
+```
+
 
 ```{r}
 survival_data |>
@@ -36,22 +86,19 @@ survival_data |>
 ```
 
 ```{r}
-library(survival)
-library(survminer)
-
 km_model <- survfit(
   Surv(duration, event) ~ sex,
-  data = survival_data
+  data = survival_data_train
 )
 
 ggsurvplot(
   km_model,
-  data = survival_data,
+  data = survival_data_train,
   conf.int = TRUE,
   pval = TRUE,
   risk.table = TRUE,
   xlab = "Years in Top 200",
-  ylab = "Probability of Remaining in Top 100",
+  ylab = "Probability of Remaining in Top 200",
   title = "How Long Do Popular Baby Names Survive?",
   legend.title = "Gender",
   legend.labs = c("Female", "Male"),
@@ -61,49 +108,89 @@ ggsurvplot(
 ```
 
 ```{r}
-logrank <- survdiff(
-  Surv(duration, event) ~ sex,
-  data = survival_data
-)
-
-logrank
-
-pchisq(
-  logrank$chisq,
-  df = length(logrank$n) - 1,
-  lower.tail = FALSE
-)
-
-# Very significant!
-
-survival_data <- survival_data %>%
-  mutate(
-    sex = factor(sex, levels = c("F", "M")),
-    name_id = interaction(name, sex, drop = TRUE)
-  )
-
 cox_model <- coxph(
-  Surv(duration, event) ~ sex + cluster(name_id),
-  data = survival_data
+  Surv(duration, event) ~ sex,
+  data = survival_data_train
 )
 
 summary(cox_model)
+
+(cox_model$coefficients)
+
+ph_test <- cox.zph(cox_model)
+
+print(ph_test) # H_0: effect of sex does not change over time, refuted!
+ggcoxzph(ph_test)
 ```
+
+Test model predictability
+
 ```{r}
-exp(cox_model$coefficients)
+test_concordance <- concordance(
+  cox_model,
+  newdata = survival_data_test
+)
+
+test_concordance
 ```
-Male names have approximately 2.25 times the instantaneous hazard of leaving the top 1,000 compared with female names.
+Poor predictability. Why? Effect of gender changes over time.
 
 ```{r}
 cox_interaction <- coxph(
   Surv(duration, event) ~
-    sex * I(start_year - 1880 / 10) +
+    sex * I((start_year - 1880)/ 10) +
     cluster(name_id),
-  data = survival_data
+  data = survival_data_train
 )
 
 summary(cox_interaction)
+
+exp(cox_interaction$coefficients)
+
+ph_test <- cox.zph(cox_interaction)
+
+print(ph_test) # H_0: effect of sex does not change over time, refuted!
+ggcoxzph(ph_test)
+
+test_concordance <- concordance(
+  cox_interaction,
+  newdata = survival_data_test
+)
+
+test_concordance
 ```
+Massive issue: these relationships change over time.
+```{r}
+survival_data_train <- survival_data_train |>
+  mutate(
+    male = as.integer(sex == "M"),
+    entry_decade = (start_year - 1880) / 10
+  )
+survival_data_test <- survival_data_test |>
+  mutate(
+    male = as.integer(sex == "M"),
+    entry_decade = (start_year - 1880) / 10
+  )
+
+cox_time <- coxph(
+  Surv(duration, event) ~
+    male +
+    tt(male) +
+    cluster(name_id),
+  data = survival_data_train,
+  tt = function(x, t, ...) x * log1p(t)
+)
+
+summary(cox_time)
+
+test_concordance <- concordance(
+  cox_time,
+  newdata = survival_data_test
+)
+
+test_concordance
+```
+
 
 $$
 h(t) = h_0(t)\exp\left(\beta_1 Male + \beta_2 Decade + \beta_3 (Male \times Decade)\right)
