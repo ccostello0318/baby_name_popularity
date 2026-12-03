@@ -1,8 +1,6 @@
 library(tidyverse)
 
-collect_baby_names <- function(dir = "data/") {
-  
-  years <- 1880:2025
+collect_baby_names <- function(dir = "data/", years = 1880:2025) {
   
   baby_names <- lapply(years, function(year) {
     
