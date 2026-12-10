@@ -1,0 +1,239 @@
+---
+title: "Survival Analysis of Baby Names in the United States"
+author: "Christopher Costello"
+output:
+  pdf_document:
+    number_sections: false
+    toc: false
+geometry: margin=1in
+fontsize: 11pt
+header-includes:
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center",
+  out.width = "0.9\\linewidth"
+)
+
+library(tidyverse)
+library(survival)
+library(survminer)
+library(knitr)
+# data.table is used by the supplied spell-construction function.
+
+# Run this report from the project directory. The two R scripts should
+# be in the same directory as this Rmd file, and the SSA files in data/.
+source("functions/data_cleaning.R")
+source("functions/survival_analysis.R")
+```
+
+# Introduction
+
+The popularity of baby names in the United States has changed considerably over time. Although a relatively small number of names once accounted for a large share of births, naming patterns have become more diverse.
+
+To measure this change in diversity, the Herfindahl-Hirschman Index (HHI) was calculated for each year and sex:
+
+\[
+HHI = \sum_{i=1}^{N} p_i^2,
+\]
+
+where \(p_i\) is the proportion of births assigned to name \(i\). A lower HHI indicates that births are distributed across a wider range of names. The inverse of the HHI can be interpreted as the effective number of names.
+
+The HHI declined substantially for both female and male names over the observation period, indicating that naming patterns have become more diverse. Female names generally exhibited greater diversity than male names.
+
+```{r diversity-plot, fig.pos="H", fig.align="center", out.width="0.70\\linewidth", fig.width=7, fig.height=4}
+baby_names_list <- collect_baby_names(dir = "../data/")
+baby_names <- combine_baby_names(baby_names_list)
+
+hhi_by_year <- baby_names |>
+  filter(!is.na(popularity_of_100000)) |>
+  group_by(year, sex) |>
+  summarise(
+    HHI = sum((popularity_of_100000 / 100000)^2),
+    .groups = "drop"
+  )
+
+ggplot(hhi_by_year, aes(x = year, y = HHI, color = sex)) +
+  geom_line(linewidth = 0.8) +
+  labs(
+    x = "Year",
+    y = "Herfindahl-Hirschman Index",
+    color = "Sex"
+  ) +
+  labs(
+    title = "Herfindahl-Hirschman Index of baby-name popularity by year and sex.",
+    subtitle = "Lower values indicate greater diversity."
+    ) +
+  theme_minimal()
+```
+
+This raises the question of whether increasing diversity has also affected how long individual names remain popular.
+
+This analysis is focused on three main questions:
+
+1. Do male names remain popular for as long as female names?
+2. Have names become less likely to remain popular over time?
+3. Can the duration of a name's popularity be predicted using its sex and historical period?
+
+# Methods
+
+## Data preparation and definition of popularity
+
+The SSA data provide the number of births associated with each name and sex in each year. To compare names across years, popularity was calculated separately for each sex as the number of births receiving a name per 100,000 births. Names were then ranked annually within each sex.
+
+For our the survival analysis, a name was considered **popular** when it ranked among the 200 most frequently used names for its sex in a given year. This is an arbitrary cutoff, and other cutoffs were investigated. A *spell* represents one continuous period in which a name remained in the Top 200. If a name left the Top 200 and later returned, the later period was treated as a separate spell. The duration of a spell was measured in years.
+
+A spell that ended before 2025 was treated as an observed exit from the Top 200. If a spell was still ongoing in 2025, it was treated as right censored: its eventual ending was unknown at the end of the observation period. Spells beginning in the first year of the dataset were excluded because their full beginning could not be established from the available data.
+
+## Survival models
+
+Kaplan-Meier curves were used to estimate the probability that a popularity spell lasted beyond a given number of years. Curves were compared by sex and by the historical period in which a spell began. Log-rank tests were used to assess whether the survival curves differed between groups.
+
+Cox proportional hazards models were also used to examine how sex and entry period were associated with the rate at which names exited the Top 200. In this setting, a higher hazard indicates a greater instantaneous rate of leaving the Top 200, conditional on a spell having lasted up to that point.
+
+Finally, predictive performance was evaluated using a time-based training and testing split. Models were trained using historical data from 1880 to 2000 and evaluated on spells observed from 2001 through 2025. Names that were still popular at the end of the training period were treated as censored in the training data and accounted for when constructing the test data. Concordance (C-index) was used to measure whether the models correctly ranked pairs of spells by their relative exit times. A value near 0.5 indicates performance close to chance.
+
+# Results
+
+## Differences by sex
+
+The Top 200 analysis produced 4,263 popularity spells: 1,182 female-name spells and 3,081 male-name spells. Female-name spells had a mean duration of approximately 15.2 years and a median duration of 7 years. Male-name spells had a mean duration of approximately 5.1 years and a median duration of 1 year. Although the longest observed male-name spell was longer than the longest female-name spell, the overall pattern indicates that female-name spells tended to last longer.
+
+The Kaplan-Meier curves also show a substantial difference between the groups. The log-rank test rejected the null hypothesis that female and male names had the same survival distribution (\(p < 0.0001\)). In this analysis, male-name spells had a higher rate of exiting the Top 200.
+
+```{r gender-survival, fig.cap="Kaplan-Meier estimates of the probability that a name remains in the Top 200, by sex.", fig.pos="H", fig.align="center", out.width="0.70\\linewidth", fig.width=7, fig.height=4}
+survival_results <- analyze_name_survival(
+  top_n = 200,
+  data_dir = "../data/",
+  cutoff_year = 2000,
+  first_year = 1900,
+  period_width = 30,
+  validate = TRUE,
+  show_plots = FALSE
+)
+
+print(survival_results$plots$gender)
+```
+
+## Differences across historical periods
+
+Popularity spells were also grouped according to the period in which they began, using 30-year intervals. The earliest entry cohorts had a comparatively high rate of exiting the Top 200. In contrast, the curves for more recent cohorts generally indicate longer periods of popularity.
+
+The log-rank test found differences among the historical-period survival curves (\(p < 0.0001\)). This suggests that the duration of popularity has not been constant across the dataset. However, the more recent cohorts have less follow-up time, and many spells remain ongoing at the end of the data. Their survival curves therefore cannot yet be observed in full.
+
+```{r period-survival, fig.cap="Kaplan-Meier estimates of popularity-spell duration by the historical period in which each spell began.", fig.pos="H", fig.align="center", out.width="0.70\\linewidth", fig.width=7, fig.height=4}
+print(survival_results$plots$period)
+```
+
+## Predicting popularity duration
+
+The temporal validation results were substantially weaker than the descriptive comparisons. Models using sex, the decade in which a spell began, and their interaction were unable to reliably rank future popularity spells by when they would exit the Top 200. Test-set concordance was close to 0.5, indicating little predictive improvement over chance.
+
+The analysis also considered whether the number of previous popularity spells could improve predictions. This did not provide a reliable solution. Overall, the available predictors were not sufficient to forecast the duration of a name's popularity accurately.
+
+```{r validation-table}
+validation_table <- survival_results$validation |>
+  mutate(
+    train_concordance = round(train_concordance, 3),
+    test_concordance = round(test_concordance, 3)
+  )
+
+kable(
+  validation_table,
+  col.names = c("Model", "Training C-index", "Test C-index"),
+  caption = "Concordance of survival models on the training and test data for the Top 200 Baby Names."
+)
+```
+
+## Other Popularity Cutoffs
+
+It is also important to considered different popularity cutoffs for what constitutes a "popular" baby name. We investigate two different additional cutoffs: the Top 10 and the Top 200.
+
+```{r other-cutoffs, fig.cap="Kaplan-Meier survival curves comparing popularity duration across different ranking cutoffs.", fig.pos="H", fig.align="center", out.width="0.95\\linewidth", fig.width=10, fig.height=8}
+
+# Analyze Top 10 and Top 200
+results_10 <- analyze_name_survival(
+  top_n = 10,
+  data_dir = "../data/",
+  first_year = 1900,
+  cutoff_year = 2000,
+  period_width = 30,
+  validate = TRUE,
+  show_plots = FALSE
+)
+
+results_500 <- analyze_name_survival(
+  top_n = 500,
+  data_dir = "../data/",
+  first_year = 1900,
+  cutoff_year = 2000,
+  period_width = 30,
+  validate = TRUE,
+  show_plots = FALSE
+)
+
+# Extract plots and add titles
+p1 <- results_10$plots$gender$plot +
+  labs(title = "Top 10: By Sex")
+
+p2 <- results_10$plots$period$plot +
+  labs(title = "Top 10: By Entry Period")
+
+p3 <- results_500$plots$gender$plot +
+  labs(title = "Top 500: By Sex")
+
+p4 <- results_500$plots$period$plot +
+  labs(title = "Top 500: By Entry Period")
+
+# Combine into a 2x2 grid
+patchwork::wrap_plots(
+  p1, p2,
+  p3, p4,
+  ncol = 2
+)
+```
+
+```{r validation-table-stability}
+results_10 <- results_10$validation |>
+  mutate(
+    train_concordance = round(train_concordance, 3),
+    test_concordance = round(test_concordance, 3)
+  )
+
+kable(
+  results_10,
+  col.names = c("Model", "Training C-index", "Test C-index"),
+  caption = "Concordance of survival models on the training and test data for the Top 10 Baby Names."
+)
+
+results_500 <- results_500$validation |>
+  mutate(
+    train_concordance = round(train_concordance, 3),
+    test_concordance = round(test_concordance, 3)
+  )
+
+kable(
+  results_500,
+  col.names = c("Model", "Training C-index", "Test C-index"),
+  caption = "Concordance of survival models on the training and test data for the Top 500 Baby Names."
+)
+```
+
+The results suggest that the choice of cutoff has an impact on the differences observed between groups. When using the Top 10 cutoff, we did not find statistically significant differences in popularity longevity between sexes or historical entry periods. However, using the less restrictive Top 200 cutoff, these differences remained statistically significant.
+
+Despite these differences in the survival curves, the predictive performance of these models remained poor across both cutoffs. Neither definition of popularity provided sufficient predictive accuracy to reliably estimate how long a name would remain popular.
+
+# Discussion
+
+The results suggest that female names generally remain among the most popular names for longer than male names. This difference is supported by the Log-rank tests for sufficiently large cutoffs. Though it is important to note that we did not prove these distinctions exists for more restrictive cutoffs. The analysis also suggests that despite increasing diversity in naming patterns, popular names have tended to remain popular for longer in more recent historical cohorts.
+
+These findings should be interpreted with some caution. In particular, recent popularity spells are more likely to be right censored because the dataset ends in 2025. As a result, the full duration of many recent spells is not yet known, and comparisons across historical periods are affected by this lack of data.
+
+The failure of our predictive analysis suggests that sex and historical entry period alone are not enough to predict how long a name will remain popular. Future work should incorporate additional information about a name's popularity trajectory, such as how quickly it rises in rank, its peak popularity, or how its popularity changes from year to year. In particular, investigating whether names that rise rapidly are more likely to decline rapidly may provide useful predictive information.
+
+Overall, the project finds meaningful historical and sex-based differences in the longevity of popular baby names, but also shows that these patterns are not necessarily predictive of the future popularity of an individual name.
