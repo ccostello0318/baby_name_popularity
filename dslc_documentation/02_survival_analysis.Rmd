@@ -20,7 +20,6 @@ baby_names_list <- collect_baby_names(dir = "data/")
 baby_names <- combine_baby_names(baby_names_list) |>
   rank_baby_names() |>
   is_of_top_rank(rank = 200)
-
 survival_data <- create_survival_data(baby_names)
 survival_data <- survival_data |>
   mutate(
@@ -28,8 +27,33 @@ survival_data <- survival_data |>
     name_id = interaction(name, sex, drop = TRUE)
   )
 
-survival_data_train <- filter(survival_data, start_year < 2010, start_year >= 1900)
-survival_data_test <- filter(survival_data, start_year >= 2010)
+baby_names_list_old <- collect_baby_names(dir = "data/", years = 1880:2000)
+baby_names_old <- combine_baby_names(baby_names_list_old) |>
+  rank_baby_names() |>
+  is_of_top_rank(rank = 200)
+survival_data_train <- create_survival_data(baby_names_old)
+survival_data_train <- survival_data_train |>
+  mutate(
+    sex = factor(sex, levels = c("F", "M")),
+    name_id = interaction(name, sex, drop = TRUE)
+  )
+
+# Identify names still popular at the end of training
+censored_names <- survival_data_train |>
+  filter(event == 0, end_year == 2000) |>
+  distinct(name, sex)
+
+# Include new spells and names that were censored in training
+survival_data_test <- survival_data |>
+  filter(
+    start_year >= 2000 |
+      interaction(name, sex, drop = TRUE) %in%
+        interaction(censored_names$name, censored_names$sex, drop = TRUE)
+  ) |>
+  mutate(
+    sex = factor(sex, levels = c("F", "M")),
+    name_id = interaction(name, sex, drop = TRUE)
+  )
 ```
 
 ## Different Decades
@@ -109,7 +133,7 @@ ggsurvplot(
 
 ```{r}
 cox_model <- coxph(
-  Surv(duration, event) ~ sex,
+  Surv(duration, event) ~ sex + spell,
   data = survival_data_train
 )
 
@@ -195,3 +219,17 @@ test_concordance
 $$
 h(t) = h_0(t)\exp\left(\beta_1 Male + \beta_2 Decade + \beta_3 (Male \times Decade)\right)
 $$
+
+```{r}
+analyze_name_survival(
+  top_n = 200,
+  data_dir = "data/",
+  cutoff_year = 2010,
+  first_year = 1900,
+  period_width = 30,
+  validate = TRUE,
+  show_plots = TRUE
+)
+
+stability_results <- lapply(c(1, 10, 100, 200, 250, 500, 1000), analyze_name_survival)
+```
