@@ -1,3 +1,4 @@
+library(tidyverse)
 
 analyze_name_survival <- function(
     top_n = 200,

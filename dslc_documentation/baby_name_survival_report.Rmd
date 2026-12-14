@@ -84,7 +84,9 @@ This analysis is focused on three main questions:
 
 ## Data preparation and definition of popularity
 
-The SSA data provide the number of births associated with each name and sex in each year. To compare names across years, popularity was calculated separately for each sex as the number of births receiving a name per 100,000 births. Names were then ranked annually within each sex.
+The Social Security Administration (SSA) data provide the number of births associated with each name and sex in each year. For each year since 1880 until 2025 there is a text file which lists the name, sex and number of occurrences of that name from that year. Names that had fewer than five occurrences during that year are not listed. We also cannot account for names that are spelling variations of the same name.
+
+To wrangle the data, we first combine all of the different year-to-year files into a single long table (with year as a column.) We also complete the table by ensuring each name will have a corresponding value for each year (if the name did not appear in the original dataset for that year, it is listed as zero.) To compare names across years, popularity was calculated separately for each sex as the number of births receiving a name per 100,000 births. Names were then ranked annually within each sex.
 
 For our the survival analysis, a name was considered **popular** when it ranked among the 200 most frequently used names for its sex in a given year. This is an arbitrary cutoff, and other cutoffs were investigated. A *spell* represents one continuous period in which a name remained in the Top 200. If a name left the Top 200 and later returned, the later period was treated as a separate spell. The duration of a spell was measured in years.
 
@@ -92,7 +94,7 @@ A spell that ended before 2025 was treated as an observed exit from the Top 200.
 
 ## Survival models
 
-Kaplan-Meier curves were used to estimate the probability that a popularity spell lasted beyond a given number of years. Curves were compared by sex and by the historical period in which a spell began. Log-rank tests were used to assess whether the survival curves differed between groups.
+Kaplan-Meier curves were used to estimate the probability that a popularity spell lasted beyond a given number of years. Curves were compared by sex and by the historical period in which a spell began. The Log-rank test is a hypothesis test where the null hypothesis is that two or more survival curves are identical. Therefore, rejecting the null hypothesis for the Log-rank test shows that both curves have a different survival rate.
 
 Cox proportional hazards models were also used to examine how sex and entry period were associated with the rate at which names exited the Top 200. In this setting, a higher hazard indicates a greater instantaneous rate of leaving the Top 200, conditional on a spell having lasted up to that point.
 
@@ -152,11 +154,11 @@ kable(
 
 ## Other Popularity Cutoffs
 
-It is also important to considered different popularity cutoffs for what constitutes a "popular" baby name. We investigate two different additional cutoffs: the Top 10 and the Top 200.
+It is also important to considered different popularity cutoffs for what constitutes a "popular" baby name. We investigate two different additional cutoffs: the Top 10 and the Top 500.
 
 ```{r other-cutoffs, fig.cap="Kaplan-Meier survival curves comparing popularity duration across different ranking cutoffs.", fig.pos="H", fig.align="center", out.width="0.95\\linewidth", fig.width=10, fig.height=8}
 
-# Analyze Top 10 and Top 200
+# Analyze Top 10 and Top 500
 results_10 <- analyze_name_survival(
   top_n = 10,
   data_dir = "../data/",
@@ -228,7 +230,7 @@ The results suggest that the choice of cutoff has an impact on the differences o
 
 Despite these differences in the survival curves, the predictive performance of these models remained poor across both cutoffs. Neither definition of popularity provided sufficient predictive accuracy to reliably estimate how long a name would remain popular.
 
-# Discussion
+# Discussion and Conclusion
 
 The results suggest that female names generally remain among the most popular names for longer than male names. This difference is supported by the Log-rank tests for sufficiently large cutoffs. Though it is important to note that we did not prove these distinctions exists for more restrictive cutoffs. The analysis also suggests that despite increasing diversity in naming patterns, popular names have tended to remain popular for longer in more recent historical cohorts.
 
